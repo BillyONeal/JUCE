@@ -273,12 +273,8 @@ public:
 
     Typeface::Ptr createSystemFallback (const String& text, const String& language) const override
     {
-       #if __ANDROID_API__ >= 29
         if (__builtin_available (android 29, *))
             return matchWithAFontMatcher (text, language);
-       #else
-        ignoreUnused (text, language);
-       #endif
 
         // The font-fallback API is only available on Android API level 29+
         jassertfalse;
@@ -299,19 +295,36 @@ public:
 
     static Typeface::Ptr findSystemTypeface()
     {
-       #if __ANDROID_API__ >= 29
         if (__builtin_available (android 29, *))
             return findSystemTypefaceWithMatcher();
-       #endif
 
         return from (FontOptions{}.withName ("Roboto"));
     }
 
-   #if __ANDROID_API__ >= 29
+    struct AFontMatcherDeleter
+    {
+        void operator() (AFontMatcher* matcher) const
+        {
+            if (matcher != nullptr)
+                if (__builtin_available (android 29, *))
+                    AFontMatcher_destroy (matcher);
+        }
+    };
+
+    struct AFontDeleter
+    {
+        void operator() (AFont* fontToClose) const
+        {
+            if (fontToClose != nullptr)
+                if (__builtin_available (android 29, *))
+                    AFont_close (fontToClose);
+        }
+    };
+
     static JUCE_INTRODUCED_IN_29 Typeface::Ptr findGenericTypefaceWithMatcher (const Font& font)
     {
-        using AFontMatcherPtr = std::unique_ptr<AFontMatcher, FunctionPointerDestructor<AFontMatcher_destroy>>;
-        using AFontPtr = std::unique_ptr<AFont, FunctionPointerDestructor<AFont_close>>;
+        using AFontMatcherPtr = std::unique_ptr<AFontMatcher, AFontMatcherDeleter>;
+        using AFontPtr = std::unique_ptr<AFont, AFontDeleter>;
 
         constexpr uint16_t testString[] { 't', 'e', 's', 't' };
 
@@ -327,7 +340,6 @@ public:
 
         return fromMatchedFont (matched.get());
     }
-   #endif
 
 private:
     enum class DoCache
@@ -336,7 +348,6 @@ private:
         yes
     };
 
-   #if __ANDROID_API__ >= 29
     static JUCE_INTRODUCED_IN_29 Typeface::Ptr fromMatchedFont (AFont* matched)
     {
         if (matched == nullptr)
@@ -365,8 +376,8 @@ private:
 
     JUCE_INTRODUCED_IN_29 Typeface::Ptr matchWithAFontMatcher (const String& text, const String& language) const
     {
-        using AFontMatcherPtr = std::unique_ptr<AFontMatcher, FunctionPointerDestructor<AFontMatcher_destroy>>;
-        using AFontPtr = std::unique_ptr<AFont, FunctionPointerDestructor<AFont_close>>;
+        using AFontMatcherPtr = std::unique_ptr<AFontMatcher, AFontMatcherDeleter>;
+        using AFontPtr = std::unique_ptr<AFont, AFontDeleter>;
 
         const AFontMatcherPtr matcher { AFontMatcher_create() };
 
@@ -388,7 +399,6 @@ private:
 
         return fromMatchedFont (matched.get());
     }
-   #endif
 
     static bool shouldStoreAndroidFont (hb_face_t* face)
     {
@@ -803,7 +813,6 @@ Typeface::Ptr Font::Native::getDefaultPlatformTypefaceForFont (const Font& font)
 {
     const auto faceName = font.getTypefaceName();
 
-   #if __ANDROID_API__ >= 29
     const auto idealFace = std::invoke ([&]() -> Typeface::Ptr
     {
         if (__builtin_available (android 29, *))
@@ -829,9 +838,6 @@ Typeface::Ptr Font::Native::getDefaultPlatformTypefaceForFont (const Font& font)
 
     if (idealFace != nullptr)
         return idealFace;
-   #else
-    ignoreUnused (faceName);
-   #endif
 
     Font f (font);
     f.setTypefaceName (std::invoke ([&]() -> String
